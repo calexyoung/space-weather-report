@@ -1,0 +1,9 @@
+requests
+beautifulsoup4
+openai
+python-dotenv
+pandas
+markdownify
+schedule
+pushbullet.py
+lxml
