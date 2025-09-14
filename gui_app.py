@@ -148,64 +148,83 @@ class SpaceWeatherGUI:
         """Create the report preview/edit tab"""
         report_frame = ttk.Frame(self.notebook, padding="10")
         self.notebook.add(report_frame, text="Report")
-        
+
         # Create a PanedWindow for split view
         paned = ttk.PanedWindow(report_frame, orient=tk.HORIZONTAL)
         paned.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-        
+
         # Left pane - Markdown editor
         left_frame = ttk.Frame(paned)
-        
+
         # Toolbar for left pane
         left_toolbar = ttk.Frame(left_frame)
         left_toolbar.pack(fill=tk.X, pady=(0, 5))
-        
+
         ttk.Label(left_toolbar, text="Markdown Source:").pack(side=tk.LEFT)
-        
+
         # Copy button
         ttk.Button(left_toolbar, text="Copy to Clipboard",
                   command=self.copy_report_to_clipboard).pack(side=tk.RIGHT, padx=5)
-        
+
         # Report text area
         self.report_text = scrolledtext.ScrolledText(left_frame, wrap=tk.WORD, height=20)
         self.report_text.pack(fill=tk.BOTH, expand=True)
         self.report_text.bind('<<Modified>>', self.on_report_modified)
-        
+
         # Right pane - Rendered preview
         right_frame = ttk.Frame(paned)
-        
+
         # Toolbar for right pane
         right_toolbar = ttk.Frame(right_frame)
         right_toolbar.pack(fill=tk.X, pady=(0, 5))
-        
+
         ttk.Label(right_toolbar, text="Rendered Preview:").pack(side=tk.LEFT)
-        
+
         # Refresh button
         ttk.Button(right_toolbar, text="Refresh Preview",
                   command=self.update_preview).pack(side=tk.RIGHT, padx=5)
-        
-        # Create a frame for the rendered content
+
+        # Try to use HTML rendering if available, otherwise fall back to text widget
         preview_frame = ttk.Frame(right_frame, relief=tk.SUNKEN, borderwidth=1)
         preview_frame.pack(fill=tk.BOTH, expand=True)
-        
-        # Create text widget for rendered preview with custom styling
-        self.preview_text = tk.Text(preview_frame, wrap=tk.WORD, 
-                                   background="#fafafa", padx=20, pady=20,
-                                   font=('Georgia', 11))
-        preview_scroll = ttk.Scrollbar(preview_frame, orient=tk.VERTICAL, 
-                                      command=self.preview_text.yview)
-        self.preview_text.configure(yscrollcommand=preview_scroll.set)
-        
-        self.preview_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        preview_scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        
-        # Configure text tags for markdown rendering
-        self.configure_preview_tags()
-        
+
+        try:
+            from tkinterweb import HtmlFrame
+            # Try to create the HtmlFrame - this may fail on some systems
+            self.html_preview = HtmlFrame(preview_frame, fontscale=1.2)
+            self.html_preview.pack(fill=tk.BOTH, expand=True)
+            self.preview_text = None  # Not using text widget
+            self.use_html_preview = True
+            # Note: log method not available yet during init
+        except (ImportError, tk.TclError, Exception) as e:
+            # Fallback to text widget if HTML preview fails for any reason
+            if hasattr(self, 'html_preview'):
+                try:
+                    self.html_preview.destroy()
+                except:
+                    pass
+
+            # Note: log method not available yet during init
+            self.preview_text = tk.Text(preview_frame, wrap=tk.WORD,
+                                       background="white", foreground="black",
+                                       padx=20, pady=20,
+                                       font=('Georgia', 11))
+            preview_scroll = ttk.Scrollbar(preview_frame, orient=tk.VERTICAL,
+                                          command=self.preview_text.yview)
+            self.preview_text.configure(yscrollcommand=preview_scroll.set)
+
+            self.preview_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            preview_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+            # Configure text tags for markdown rendering
+            self.configure_preview_tags()
+            self.use_html_preview = False
+            self.html_preview = None
+
         # Add panes
         paned.add(left_frame, weight=1)
         paned.add(right_frame, weight=1)
-        
+
         report_frame.columnconfigure(0, weight=1)
         report_frame.rowconfigure(0, weight=1)
         
@@ -317,6 +336,13 @@ class SpaceWeatherGUI:
         
         # Initial log entry
         self.log("Application started")
+
+        # Log preview mode
+        if hasattr(self, 'use_html_preview'):
+            if self.use_html_preview:
+                self.log("Using HTML preview mode for markdown rendering")
+            else:
+                self.log("Using text preview mode for markdown rendering (HTML unavailable on this system)")
         
     def log(self, message):
         """Add a message to the log"""
@@ -528,8 +554,8 @@ class SpaceWeatherGUI:
                 elif msg_type == "report":
                     self.report_text.delete(1.0, tk.END)
                     self.report_text.insert(1.0, data)
-                    # Update the preview
-                    self.update_preview()
+                    # Update the preview after a short delay to ensure text is loaded
+                    self.root.after(100, self.update_preview)
                 elif msg_type == "enable_buttons":
                     self.regenerate_btn.config(state=tk.NORMAL if data else tk.DISABLED)
                     self.save_btn.config(state=tk.NORMAL if data else tk.DISABLED)
@@ -551,34 +577,44 @@ class SpaceWeatherGUI:
         
     def configure_preview_tags(self):
         """Configure text tags for markdown-style rendering"""
+        if not self.preview_text:
+            return  # Skip if using HTML preview
+
+        # Normal text
+        self.preview_text.tag_configure("normal", foreground="black")
+
         # Headers
-        self.preview_text.tag_configure("h1", font=('Georgia', 18, 'bold'), 
+        self.preview_text.tag_configure("h1", font=('Georgia', 18, 'bold'),
+                                       foreground="black",
                                        spacing1=15, spacing3=10)
-        self.preview_text.tag_configure("h2", font=('Georgia', 15, 'bold'), 
+        self.preview_text.tag_configure("h2", font=('Georgia', 15, 'bold'),
+                                       foreground="black",
                                        spacing1=12, spacing3=8)
-        self.preview_text.tag_configure("h3", font=('Georgia', 13, 'bold'), 
+        self.preview_text.tag_configure("h3", font=('Georgia', 13, 'bold'),
+                                       foreground="black",
                                        spacing1=10, spacing3=6)
-        
+
         # Text styles
-        self.preview_text.tag_configure("bold", font=('Georgia', 11, 'bold'))
-        self.preview_text.tag_configure("italic", font=('Georgia', 11, 'italic'))
-        self.preview_text.tag_configure("code", font=('Courier', 10), 
-                                       background="#f0f0f0", spacing1=2, spacing3=2)
-        
+        self.preview_text.tag_configure("bold", font=('Georgia', 11, 'bold'), foreground="black")
+        self.preview_text.tag_configure("italic", font=('Georgia', 11, 'italic'), foreground="black")
+        self.preview_text.tag_configure("code", font=('Courier', 10),
+                                       background="#f0f0f0", foreground="black",
+                                       spacing1=2, spacing3=2)
+
         # Lists
-        self.preview_text.tag_configure("bullet", lmargin1=20, lmargin2=40)
-        self.preview_text.tag_configure("number", lmargin1=20, lmargin2=40)
-        
+        self.preview_text.tag_configure("bullet", lmargin1=20, lmargin2=40, foreground="black")
+        self.preview_text.tag_configure("number", lmargin1=20, lmargin2=40, foreground="black")
+
         # Table
-        self.preview_text.tag_configure("table", font=('Courier', 10))
+        self.preview_text.tag_configure("table", font=('Courier', 10), foreground="black")
         self.preview_text.tag_configure("table_header", font=('Courier', 10, 'bold'),
-                                       background="#e0e0e0")
-        
+                                       background="#e0e0e0", foreground="black")
+
         # Links
         self.preview_text.tag_configure("link", foreground="blue", underline=1)
-        
+
         # Paragraphs
-        self.preview_text.tag_configure("paragraph", spacing3=10)
+        self.preview_text.tag_configure("paragraph", spacing3=10, foreground="black")
         
     def on_report_modified(self, event=None):
         """Handle modifications to the report text"""
@@ -592,36 +628,173 @@ class SpaceWeatherGUI:
         try:
             # Get the markdown content
             markdown_content = self.report_text.get(1.0, tk.END).strip()
-            
+
+            # Debug: Log that we're updating preview
+            if markdown_content:
+                self.log(f"Updating preview with {len(markdown_content)} characters of content")
+
             if not markdown_content:
-                self.preview_text.delete(1.0, tk.END)
-                self.preview_text.insert(1.0, "No content to preview")
+                if self.use_html_preview:
+                    self.html_preview.load_html("<p>No content to preview</p>")
+                elif self.preview_text:
+                    self.preview_text.configure(state='normal')
+                    self.preview_text.delete(1.0, tk.END)
+                    self.preview_text.insert(1.0, "No content to preview")
+                    self.preview_text.configure(state='disabled')
                 return
-                
-            # Clear the preview and enable it for editing
-            self.preview_text.configure(state='normal')
-            self.preview_text.delete(1.0, tk.END)
-            
-            # Process the content line by line
-            lines = markdown_content.split('\n')
-            
-            for i, line in enumerate(lines):
-                # Skip empty lines
-                if not line.strip():
-                    self.preview_text.insert(tk.END, '\n')
-                    continue
-                    
-                # Process the line with both markdown and HTML
-                self.render_line(line, i, lines)
-                    
-            # Make preview read-only
-            self.preview_text.configure(state='disabled')
-            
+
+            if self.use_html_preview:
+                # Convert markdown to HTML and display
+                try:
+                    import markdown2
+                    # Convert markdown to HTML with extra features
+                    html_content = markdown2.markdown(
+                        markdown_content,
+                        extras=['tables', 'fenced-code-blocks', 'header-ids', 'strike', 'task_list']
+                    )
+
+                    # Add some basic CSS for better styling
+                    styled_html = f"""
+                    <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <style>
+                            body {{
+                                font-family: Georgia, serif;
+                                line-height: 1.6;
+                                padding: 20px;
+                                max-width: 800px;
+                                margin: 0 auto;
+                                background-color: #fafafa;
+                            }}
+                            h1 {{
+                                color: #333;
+                                border-bottom: 2px solid #4CAF50;
+                                padding-bottom: 10px;
+                            }}
+                            h2 {{
+                                color: #444;
+                                margin-top: 25px;
+                            }}
+                            h3 {{
+                                color: #555;
+                                margin-top: 20px;
+                            }}
+                            table {{
+                                border-collapse: collapse;
+                                width: 100%;
+                                margin: 15px 0;
+                            }}
+                            th, td {{
+                                border: 1px solid #ddd;
+                                padding: 8px;
+                                text-align: left;
+                            }}
+                            th {{
+                                background-color: #f2f2f2;
+                                font-weight: bold;
+                            }}
+                            tr:nth-child(even) {{
+                                background-color: #f9f9f9;
+                            }}
+                            code {{
+                                background-color: #f4f4f4;
+                                padding: 2px 4px;
+                                border-radius: 3px;
+                                font-family: 'Courier New', monospace;
+                            }}
+                            pre {{
+                                background-color: #f4f4f4;
+                                padding: 10px;
+                                border-radius: 5px;
+                                overflow-x: auto;
+                            }}
+                            blockquote {{
+                                border-left: 4px solid #ddd;
+                                margin: 0;
+                                padding-left: 20px;
+                                color: #666;
+                            }}
+                            ul, ol {{
+                                margin-left: 20px;
+                            }}
+                            li {{
+                                margin: 5px 0;
+                            }}
+                            hr {{
+                                border: none;
+                                height: 1px;
+                                background-color: #ddd;
+                                margin: 20px 0;
+                            }}
+                        </style>
+                    </head>
+                    <body>
+                        {html_content}
+                    </body>
+                    </html>
+                    """
+
+                    self.html_preview.load_html(styled_html)
+
+                except ImportError:
+                    # Fallback if markdown2 is not available
+                    basic_html = markdown_content.replace('\n', '<br>')
+                    self.html_preview.load_html(f"<pre>{basic_html}</pre>")
+            elif self.preview_text:
+                # Use text widget rendering (fallback)
+                self.log(f"Preview text widget exists: {self.preview_text}")
+
+                # Clear the preview and enable it for editing
+                self.preview_text.configure(state='normal', background='white', foreground='black')
+                self.preview_text.delete(1.0, tk.END)
+
+                # For now, just display the markdown content directly
+                # This ensures something shows up in the preview
+                self.preview_text.insert(1.0, markdown_content, 'normal')
+
+                # Verify content was inserted
+                actual_content = self.preview_text.get(1.0, tk.END).strip()
+                self.log(f"Text preview updated with {len(actual_content)} chars (expected {len(markdown_content)})")
+
+                # Optionally try to apply some basic formatting
+                try:
+                    # Apply basic formatting to headers
+                    for line_num in range(1, int(self.preview_text.index('end-1c').split('.')[0]) + 1):
+                        line_start = f"{line_num}.0"
+                        line_end = f"{line_num}.end"
+                        line_text = self.preview_text.get(line_start, line_end)
+
+                        if line_text.startswith('# '):
+                            self.preview_text.tag_add('h1', line_start, line_end)
+                        elif line_text.startswith('## '):
+                            self.preview_text.tag_add('h2', line_start, line_end)
+                        elif line_text.startswith('### '):
+                            self.preview_text.tag_add('h3', line_start, line_end)
+                except Exception as format_error:
+                    self.log(f"Could not apply formatting: {format_error}")
+
+                # Make preview read-only using binding instead of state
+                # This keeps the text visible while preventing edits
+                self.preview_text.bind("<Key>", lambda e: "break")
+                self.preview_text.bind("<Button-1>", lambda e: self.preview_text.focus_set())
+
+                # Force update
+                self.preview_text.update_idletasks()
+            else:
+                self.log("ERROR: No preview widget available!")
+
         except Exception as e:
-            self.preview_text.configure(state='normal')
-            self.preview_text.delete(1.0, tk.END)
-            self.preview_text.insert(1.0, f"Error rendering preview: {str(e)}")
-            self.preview_text.configure(state='disabled')
+            import traceback
+            error_details = traceback.format_exc()
+            if self.use_html_preview:
+                self.html_preview.load_html(f"<p style='color: red;'>Error rendering preview: {str(e)}</p>")
+            elif self.preview_text:
+                self.preview_text.configure(state='normal')
+                self.preview_text.delete(1.0, tk.END)
+                self.preview_text.insert(1.0, f"Error rendering preview: {str(e)}\n\n{error_details}")
+                self.preview_text.configure(state='disabled')
+            self.log(f"Preview error: {str(e)}")
             
     def render_line(self, line, line_idx, all_lines):
         """Render a single line with markdown and HTML support"""
